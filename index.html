@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gestão de Estoque & Manutenção - Impressoras</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #181b21;
+      --border: #2a2f3a;
+      --gold: #d4af37;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --green: #10b981;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { background: var(--bg); color: var(--text); margin: 0; padding: 20px; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 15px; margin-bottom: 25px; }
+    h1 { margin: 0; font-size: 1.4rem; color: var(--gold); }
+    .tabs { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+    .tab-btn { background: var(--card); color: var(--text); border: 1px solid var(--border); padding: 10px 18px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    .tab-btn.active { background: var(--gold); color: #000; border-color: var(--gold); }
+    .section { display: none; }
+    .section.active { display: block; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 5px; }
+    input, select, textarea { width: 100%; padding: 10px; background: #0f1115; border: 1px solid var(--border); border-radius: 6px; color: var(--text); }
+    button.primary { background: var(--gold); color: #000; border: none; padding: 11px 20px; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 15px; }
+    button.sm { padding: 6px 12px; font-size: 0.8rem; border-radius: 4px; border: none; cursor: pointer; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+    th, td { text-align: left; padding: 12px; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+    th { color: var(--muted); font-weight: 600; }
+    .badge { padding: 4px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; text-transform: uppercase; }
+    .disponivel { background: rgba(16, 185, 129, 0.2); color: var(--green); }
+    .em_manutencao { background: rgba(245, 158, 11, 0.2); color: var(--yellow); }
+    .alugada, .sucata { background: rgba(239, 68, 68, 0.2); color: var(--red); }
+    .history-item { border-left: 3px solid var(--gold); padding-left: 15px; margin-bottom: 18px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Controle de Impressoras & Bancada</h1>
+      <span id="status-conexao" style="font-size: 0.85rem; color: var(--muted);">Conectando...</span>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="mudarAba('estoque', this)">1. Estoque & Equipamentos</button>
+      <button class="tab-btn" onclick="mudarAba('nova-os', this)">2. Entrada em Manutenção (OS)</button>
+      <button class="tab-btn" onclick="mudarAba('bancada', this)">3. Bancada (Em Aberto)</button>
+      <button class="tab-btn" onclick="mudarAba('historico', this)">4. Consultar Histórico</button>
+    </div>
+
+    <!-- ABA 1: ESTOQUE -->
+    <div id="estoque" class="section active">
+      <div class="card">
+        <h3>Cadastrar Impressora</h3>
+        <form id="form-impressora">
+          <div class="grid">
+            <div>
+              <label>Modelo *</label>
+              <input type="text" id="imp-modelo" placeholder="Ex: HP LaserJet M404dw" required>
+            </div>
+            <div>
+              <label>Número de Série *</label>
+              <input type="text" id="imp-serie" placeholder="Ex: BRBSN12345" required>
+            </div>
+            <div>
+              <label>Patrimônio / Etiqueta</label>
+              <input type="text" id="imp-patrimonio" placeholder="Ex: IMP-01">
+            </div>
+            <div>
+              <label>Propriedade</label>
+              <select id="imp-propriedade">
+                <option value="Estoque Próprio">Estoque Próprio</option>
+                <option value="Cliente">Equipamento de Cliente</option>
+              </select>
+            </div>
+            <div>
+              <label>Status Inicial</label>
+              <select id="imp-status">
+                <option value="disponivel">Disponível</option>
+                <option value="em_manutencao">Em Manutenção</option>
+                <option value="alugada">Alugada</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" class="primary">Salvar Impressora</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <h3 style="margin:0;">Lista de Equipamentos</h3>
+          <select id="filtro-status" onchange="carregarImpressoras()" style="width:auto;">
+            <option value="todos">Todos os Status</option>
+            <option value="disponivel" selected>Apenas Disponíveis</option>
+            <option value="em_manutencao">Em Manutenção</option>
+            <option value="alugada">Alugadas</option>
+          </select>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Modelo</th>
+              <th>Nº Série</th>
+              <th>Patrimônio</th>
+              <th>Origem</th>
+              <th>Status</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-impressoras"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ABA 2: NOVA OS -->
+    <div id="nova-os" class="section">
+      <div class="card">
+        <h3>Registrar Entrada para Manutenção</h3>
+        <form id="form-os">
+          <div class="grid">
+            <div>
+              <label>Selecionar Impressora *</label>
+              <select id="os-impressora-id" required></select>
+            </div>
+            <div>
+              <label>Cliente (se aplicável)</label>
+              <input type="text" id="os-cliente" placeholder="Nome da empresa ou cliente">
+            </div>
+            <div>
+              <label>Contador de Páginas</label>
+              <input type="number" id="os-contador" placeholder="Ex: 45200">
+            </div>
+            <div>
+              <label>Acessórios Entregues</label>
+              <input type="text" id="os-acessorios" placeholder="Ex: Cabo força, toner compatível">
+            </div>
+          </div>
+          <div style="margin-top:15px;">
+            <label>Defeito Relatado *</label>
+            <textarea id="os-defeito" rows="3" placeholder="Descreva o problema apresentado..." required></textarea>
+          </div>
+          <button type="submit" class="primary">Abrir Ordem de Manutenção</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- ABA 3: BANCADA (OS EM ABERTO) -->
+    <div id="bancada" class="section">
+      <div class="card">
+        <h3>Manutenções em Andamento</h3>
+        <div id="lista-os-abertas"></div>
+      </div>
+    </div>
+
+    <!-- ABA 4: CONSULTAR HISTÓRICO -->
+    <div id="historico" class="section">
+      <div class="card">
+        <h3>Consultar Histórico por Número de Série</h3>
+        <div style="display:flex; gap:10px;">
+          <input type="text" id="busca-serie" placeholder="Digite o número de série da impressora...">
+          <button class="primary" style="margin-top:0;" onclick="buscarHistorico()">Buscar</button>
+        </div>
+        <div id="resultado-historico" style="margin-top:20px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // CONFIGURAÇÃO DO SUPABASE - INSIRA SUAS CHAVES ABAIXO
+    // =========================================================
+    const SUPABASE_URL = 'https://mygjuhrocfitvcotxpdg.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_hHwOuJGcBjVMPQyjvl_PFw_tg0fKxAP';
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    function mudarAba(abaId, btn) {
+      document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById(abaId).classList.add('active');
+      btn.classList.add('active');
+
+      if (abaId === 'estoque') carregarImpressoras();
+      if (abaId === 'nova-os') carregarSelectImpressoras();
+      if (abaId === 'bancada') carregarOSAbertas();
+    }
+
+    // 1. Cadastrar Impressora
+    document.getElementById('form-impressora').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        modelo: document.getElementById('imp-modelo').value,
+        numero_serie: document.getElementById('imp-serie').value.trim().toUpperCase(),
+        patrimonio: document.getElementById('imp-patrimonio').value,
+        propriedade: document.getElementById('imp-propriedade').value,
+        status: document.getElementById('imp-status').value
+      };
+
+      const { error } = await db.from('impressoras').insert([payload]);
+      if (error) return alert('Erro ao cadastrar: ' + error.message);
+
+      e.target.reset();
+      carregarImpressoras();
+      alert('Impressora cadastrada com sucesso!');
+    });
+
+    // 2. Listar Impressoras
+    async function carregarImpressoras() {
+      const filtro = document.getElementById('filtro-status').value;
+      let query = db.from('impressoras').select('*').order('criado_em', { ascending: false });
+      if (filtro !== 'todos') query = query.eq('status', filtro);
+
+      const { data, error } = await query;
+      if (error) {
+        document.getElementById('status-conexao').innerText = 'Erro na conexão';
+        return;
+      }
+      document.getElementById('status-conexao').innerText = 'Conectado ao Banco';
+
+      const tbody = document.getElementById('tabela-impressoras');
+      tbody.innerHTML = data.map(imp => `
+        <tr>
+          <td><strong>${imp.modelo}</strong></td>
+          <td>${imp.numero_serie}</td>
+          <td>${imp.patrimonio || '-'}</td>
+          <td>${imp.propriedade}</td>
+          <td><span class="badge ${imp.status}">${imp.status.replace('_', ' ')}</span></td>
+          <td>
+            <button class="sm" style="background:#334155; color:#fff;" onclick="verHistoricoDireto('${imp.numero_serie}')">Histórico</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // 3. Popular Select de Impressoras para Nova OS
+    async function carregarSelectImpressoras() {
+      const { data } = await db.from('impressoras').select('id, modelo, numero_serie').order('modelo');
+      const select = document.getElementById('os-impressora-id');
+      select.innerHTML = data.map(i => `<option value="${i.id}">${i.modelo} (S/N: ${i.numero_serie})</option>`).join('');
+    }
+
+    // 4. Abrir Ordem de Manutenção e mudar status da impressora
+    document.getElementById('form-os').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const impressoraId = document.getElementById('os-impressora-id').value;
+
+      const osPayload = {
+        impressora_id: impressoraId,
+        cliente_nome: document.getElementById('os-cliente').value,
+        contador_paginas: document.getElementById('os-contador').value || null,
+        acessorios_entregues: document.getElementById('os-acessorios').value,
+        defeito_relatado: document.getElementById('os-defeito').value,
+        status_os: 'aberta'
+      };
+
+      const { error: errOs } = await db.from('ordens_manutencao').insert([osPayload]);
+      if (errOs) return alert('Erro ao abrir OS: ' + errOs.message);
+
+      // Atualiza status da impressora para em_manutencao
+      await db.from('impressoras').update({ status: 'em_manutencao' }).eq('id', impressoraId);
+
+      e.target.reset();
+      alert('Ordem de Manutenção aberta e status atualizado!');
+    });
+
+    // 5. Listar e Concluir OS na Bancada
+    async function carregarOSAbertas() {
+      const { data } = await db
+        .from('ordens_manutencao')
+        .select('*, impressoras(id, modelo, numero_serie)')
+        .neq('status_os', 'concluida')
+        .order('data_entrada', { ascending: false });
+
+      const div = document.getElementById('lista-os-abertas');
+      if (!data || data.length === 0) {
+        div.innerHTML = '<p style="color:var(--muted)">Nenhuma impressora em manutenção no momento.</p>';
+        return;
+      }
+
+      div.innerHTML = data.map(os => `
+        <div class="card" style="background:#0f1115;">
+          <div style="display:flex; justify-content:space-between;">
+            <strong>OS #${os.id} — ${os.impressoras.modelo} (S/N: ${os.impressoras.numero_serie})</strong>
+            <span style="color:var(--muted); font-size:0.85rem;">Entrada: ${new Date(os.data_entrada).toLocaleDateString('pt-BR')}</span>
+          </div>
+          <p style="margin:8px 0; font-size:0.9rem;"><strong>Defeito:</strong> ${os.defeito_relatado} | <strong>Acessórios:</strong> ${os.acessorios_entregues || 'Nenhum'}</p>
+          <div class="grid" style="margin-top:10px;">
+            <input type="text" id="diag-${os.id}" placeholder="Diagnóstico técnico / Solução">
+            <input type="text" id="pecas-${os.id}" placeholder="Peças trocadas">
+            <input type="number" step="0.01" id="valor-${os.id}" placeholder="Valor do serviço (R$)">
+          </div>
+          <button class="primary" onclick="concluirOS(${os.id}, '${os.impressoras.id}')">Concluir Manutenção & Liberar Impressora</button>
+        </div>
+      `).join('');
+    }
+
+    async function concluirOS(osId, impressoraId) {
+      const diag = document.getElementById(`diag-${osId}`).value;
+      const pecas = document.getElementById(`pecas-${osId}`).value;
+      const valor = document.getElementById(`valor-${osId}`).value || 0;
+
+      await db.from('ordens_manutencao').update({
+        diagnostico_tecnico: diag,
+        pecas_trocadas: pecas,
+        valor_servico: valor,
+        status_os: 'concluida',
+        data_saida: new Date().toISOString()
+      }).eq('id', osId);
+
+      await db.from('impressoras').update({ status: 'disponivel' }).eq('id', impressoraId);
+
+      alert('Manutenção concluída! Impressora marcada como disponível.');
+      carregarOSAbertas();
+    }
+
+    // 6. Consultar Histórico Completo
+    function verHistoricoDireto(serie) {
+      document.getElementById('busca-serie').value = serie;
+      mudarAba('historico', document.querySelectorAll('.tab-btn')[3]);
+      buscarHistorico();
+    }
+
+    async function buscarHistorico() {
+      const serie = document.getElementById('busca-serie').value.trim().toUpperCase();
+      const resDiv = document.getElementById('resultado-historico');
+      if (!serie) return;
+
+      const { data: imp } = await db
+        .from('impressoras')
+        .select('*, ordens_manutencao(*)')
+        .eq('numero_serie', serie)
+        .single();
+
+      if (!imp) {
+        resDiv.innerHTML = '<p style="color:var(--red)">Nenhuma impressora encontrada com esse número de série.</p>';
+        return;
+      }
+
+      const historicoHtml = imp.ordens_manutencao
+        .sort((a, b) => new Date(b.data_entrada) - new Date(a.data_entrada))
+        .map(os => `
+          <div class="history-item">
+            <div><strong>OS #${os.id}</strong> — Entrada: ${new Date(os.data_entrada).toLocaleDateString('pt-BR')} ${os.data_saida ? '| Saída: ' + new Date(os.data_saida).toLocaleDateString('pt-BR') : '(Em aberto)'}</div>
+            <div style="font-size:0.9rem; margin-top:4px;"><strong>Defeito:</strong> ${os.defeito_relatado}</div>
+            <div style="font-size:0.9rem;"><strong>Solução:</strong> ${os.diagnostico_tecnico || '-'} | <strong>Peças:</strong> ${os.pecas_trocadas || '-'}</div>
+            <div style="font-size:0.85rem; color:var(--gold);">Contador: ${os.contador_paginas || 'N/I'} pág. | Valor: R$ ${Number(os.valor_servico).toFixed(2)}</div>
+          </div>
+        `).join('');
+
+      resDiv.innerHTML = `
+        <h4>${imp.modelo} — S/N: ${imp.numero_serie} <span class="badge ${imp.status}">${imp.status.replace('_', ' ')}</span></h4>
+        <hr style="border-color:var(--border); margin:15px 0;">
+        ${historicoHtml || '<p style="color:var(--muted)">Nenhum registro de manutenção encontrado para este equipamento.</p>'}
+      `;
+    }
+
+    // Inicializar
+    carregarImpressoras();
+  </script>
+</body>
+</html>
